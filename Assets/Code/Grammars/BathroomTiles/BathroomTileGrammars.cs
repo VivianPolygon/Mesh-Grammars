@@ -7,17 +7,17 @@ using System.Collections.Generic;
 using System.Reflection;
 // Unity
 using UnityEngine;
-using static BathroomTileGrammars.SquareTiles;
 
 public class BathroomTileGrammars : MonoBehaviour
 {
     // we need a means to define boxes, to split them, and to define rules for this. 
     // our tile generator will be provided an arbitrary "context", plane of arbitrary size. This is our orgin. 
 
-    // MAKE RULES ASSIGN SYMBOL TO BOXES WITHIN SPLIT FUNCTION, MAKES THEM TAKE ONE LINE TO WRITE
-    // ORGIN RULE CAN BE SEPERATE ATTRIBUTE, REMOVE TRUE/FALSE AT START OF RULE ATTRIBUTE
-    // EXPLORE CONSTRAINTS AS STRINGS, SHOULD BE ABLE TO MAKE BOTH BASIC STRING EXPRESSIONS, AND CLASS BASED
-    // EXPLORE DEFAULTS FOR PRIORITIES
+    // Todo
+    // 1. MAKE RULES ASSIGN SYMBOL TO BOXES WITHIN SPLIT (An Inset) FUNCTION, MAKES THEM TAKE ONE LINE TO WRITE     | X
+    // 2. ORGIN RULE CAN BE SEPERATE ATTRIBUTE, REMOVE TRUE/FALSE AT START OF RULE ATTRIBUTE                        | X
+    // 3. EXPLORE CONSTRAINTS AS STRINGS, SHOULD BE ABLE TO MAKE BOTH BASIC STRING EXPRESSIONS, AND CLASS BASED     | O
+    // 4. EXPLORE DEFAULTS FOR PRIORITIES                                                                           | O
 
 
 
@@ -26,7 +26,7 @@ public class BathroomTileGrammars : MonoBehaviour
     [SerializeField] private Material[] _materials;
     [SerializeField] private int _seed;
 
-    [SerializeField] private Vector2 _dimensions = new(10,10);
+    [SerializeField] private Vector2 _dimensions = new(10, 10);
     [SerializeField] private Vector2 _position = new(-5, -5);
     private Vector2 _dimObsv, _posObsv;
 
@@ -42,14 +42,14 @@ public class BathroomTileGrammars : MonoBehaviour
         Seed seed = new();
         seed.SetSeed(_seed);
         SquareTiles sqT = new();
-        BrickTiles brT = new();
-        ElleryLilac elT = new();
+        //BrickTiles brT = new();
+        //ElleryLilac elT = new();
 
-        List<(Mesh, int)> meshes = RunRules(elT, typeof(ElleryLilac), testContext, seed);
+        List<(Mesh, int)> meshes = RunRules(sqT, typeof(SquareTiles), testContext, seed);
 
         // Mesh Concatenation
         MeshDataSet[] meshData = new MeshDataSet[meshes.Count];
-        for(int i = 0; i < meshes.Count; i++) {
+        for (int i = 0; i < meshes.Count; i++) {
             if (meshes[i].Item2 == 0) { meshData[i] = (new(meshes[i].Item1, new Material[1] { _materials[0] })); }
             else { meshData[i] = (new(meshes[i].Item1, new Material[1] { _materials[1] })); }
         }
@@ -96,7 +96,7 @@ public class BathroomTileGrammars : MonoBehaviour
         List<MethodInfo> orginRules = new();
         for (int i = 0; i < fullRules.Count; i++) {
             if (fullRules[i].GetCustomAttribute<SplitRuleAttribute>() != null) {
-                if (fullRules[i].GetCustomAttribute<SplitRuleAttribute>().IsOrgin) { orginRules.Add(fullRules[i]); }
+                if (fullRules[i].GetCustomAttribute<OrginRuleAttribute>() != null) { orginRules.Add(fullRules[i]); }
             }
         }
         MethodInfo orgin = SeededRandomListSelect(orginRules, seed);
@@ -119,7 +119,7 @@ public class BathroomTileGrammars : MonoBehaviour
                     // from here, we randomly select a rule in the highest (lowest index) batch, test it. if it fails, remove it, keep going.
                     // work way down batches. if we get to the end with no valid rule, throw an error
                     System.Random rand = Seed.GetSeededGenerator(seed);
-                    while(priorityBatchedRules.Count > 0) {
+                    while (priorityBatchedRules.Count > 0) {
                         while (priorityBatchedRules[0].Count > 0) {
                             // random rule selection
                             int selectionIndex = rand.Next(0, priorityBatchedRules[0].Count);
@@ -196,8 +196,8 @@ public class BathroomTileGrammars : MonoBehaviour
         }
         // get all discrete priority values, and sort them
         List<int> priorities = new();
-        foreach(int priorityBracketValue in dictSort.Keys) {  priorities.Add(priorityBracketValue); }
-        priorities.Sort(); 
+        foreach (int priorityBracketValue in dictSort.Keys) { priorities.Add(priorityBracketValue); }
+        priorities.Sort();
         priorities.Reverse();
         // construct output. first entry is the highest priority (and value), last is the lowest
         for (int i = 0; i < priorities.Count; i++) { output.Add(dictSort[priorities[i]]); }
@@ -262,56 +262,29 @@ public class BathroomTileGrammars : MonoBehaviour
         */
 
         // X splitting
-        [SplitRule(true, 'X', 1, typeof(UnitConstraintX))]
-        private SplitData[] SplitX(Box2D box)
-        {
-            Box2D[] splits = BathroomTileGrammars.Split(box, Axis.X, 1);
-            return new SplitData[2] {
-                new(){ Box = splits[0], Symbol = 'Y' },
-                new(){ Box = splits[1], Symbol = 'X' }
-            };
-        }
-        [SplitRule(true, 'X', 0)]
-        private SplitData[] FinishX(Box2D box)
-        {
-            return new SplitData[1] {
-                new(){ Box = box, Symbol = 'Y' },
-            };
-        }
+        [OrginRule]
+        [SplitRule('X', 1, typeof(UnitConstraintX))]
+        private SplitData[] SplitX(Box2D box) => Split(box, Axis.X, ('Y', 'X', 1f));
+
+        [SplitRule('X', 0)]
+        private SplitData[] FinishX(Box2D box) => new SplitData[1] { new() { Box = box, Symbol = 'Y' } };
+
         // Y splitting
-        [SplitRule(false, 'Y', 1, typeof(UnitConstraintY))]
-        private SplitData[] SplitY(Box2D box)
-        {
-            Box2D[] splits = BathroomTileGrammars.Split(box, Axis.Y, 1);
-            return new SplitData[2] {
-                new(){ Box = splits[0], Symbol = 'G' },
-                new(){ Box = splits[1], Symbol = 'Y' }
-            };
-        }
-        [SplitRule(false, 'Y', 0)]
-        private SplitData[] FinishY(Box2D box)
-        {
-            return new SplitData[1] {
-                new(){ Box = box, Symbol = 'G' },
-            };
-        }
+        [SplitRule('Y', 1, typeof(UnitConstraintY))]
+        private SplitData[] SplitY(Box2D box) => Split(box, Axis.Y, ('G', 'Y', 1f));
+
+        [SplitRule('Y', 0)]
+        private SplitData[] FinishY(Box2D box) => new SplitData[1] { new() { Box = box, Symbol = 'G' } };
+
         // Grouting
-        [SplitRule(false, 'G', 0)]
-        private SplitData[] Grout(Box2D box)
-        {
-            Box2D[] splits = Inset(box, 0.065f, 0.065f);
-            return new SplitData[5] {
-                new(){ Box = splits[0], Symbol = 't' },
-                new(){ Box = splits[1], Symbol = 'g' },
-                new(){ Box = splits[2], Symbol = 'g' },
-                new(){ Box = splits[3], Symbol = 'g' },
-                new(){ Box = splits[4], Symbol = 'g' }
-            };
-        }
+        [SplitRule('G', 0)]
+        private SplitData[] Grout(Box2D box) => Inset(box, 0.065f, 0.065f, 't', 'g');
+        
         // Fills
-        [FillRule(false, 't', 0)]
+        [FillRule('t', 0)]
         private (Mesh, int) Fill_t(Box2D box) => (box.GetPlane(Vector3.up), 0);
-        [FillRule(false, 'g', 0)]
+
+        [FillRule('g', 0)]
         private (Mesh, int) Fill_g(Box2D box) => (box.GetPlane(Vector3.up), 1);
 
         // Constraints
@@ -326,6 +299,7 @@ public class BathroomTileGrammars : MonoBehaviour
 
     }
 
+    /*
     [RuleSet]
     public class BrickTiles
     {
@@ -512,7 +486,7 @@ public class BathroomTileGrammars : MonoBehaviour
         }
 
     }
-
+    */
 
 
     // assume movement from left to right, top to bottom
@@ -525,32 +499,40 @@ public class BathroomTileGrammars : MonoBehaviour
     /// <param name="split"> numeric split value, absolute sizes </param>
     /// <param name="extraSplits"> additional split values </param>
     /// <returns> array of split boxes </returns>
-    public static Box2D[] Split(Box2D box, Axis axis, float split, params float[] extraSplits)
+    public static SplitData[] Split(Box2D box, Axis axis, (char, char, float) split, params (float, char)[] extraSplits)
     {
         // set up output
-        Box2D[] results = new Box2D[extraSplits.Length + 2];
+        Box2D[] boxResults = new Box2D[extraSplits.Length + 2];
+        SplitData[] splits = new SplitData[boxResults.Length];
 
         // get the first box
-        results[0] = box;
-        results[0].Dimensions.SetBoxAxisComponent(axis, split);
+        boxResults[0] = box;
+        boxResults[0].Dimensions.SetBoxAxisComponent(axis, split.Item3);
         float startPoint = box.Position.GetBoxAxisComponent(axis);
-        float axisOffset = split;
+        float axisOffset = split.Item3;
 
         // gets the extra splits' box
         for (int i = 1; i < extraSplits.Length + 1; i++) {
-            results[i] = box;
-            results[i].Dimensions.SetBoxAxisComponent(axis, extraSplits[i - 1]);
-            results[i].Position.SetBoxAxisComponent(axis, axisOffset + startPoint);
-            axisOffset += extraSplits[i - 1];
+            boxResults[i] = box;
+            boxResults[i].Dimensions.SetBoxAxisComponent(axis, extraSplits[i - 1].Item1);
+            boxResults[i].Position.SetBoxAxisComponent(axis, axisOffset + startPoint);
+            axisOffset += extraSplits[i - 1].Item1;
         }
 
-        //gets the last box
-        results[^1] = box;
-        results[^1].Dimensions.SetBoxAxisComponent(axis, box.Dimensions.GetBoxAxisComponent(axis) - axisOffset);
-        results[^1].Position.SetBoxAxisComponent(axis, axisOffset + startPoint);
+        // gets the last box
+        boxResults[^1] = box;
+        boxResults[^1].Dimensions.SetBoxAxisComponent(axis, box.Dimensions.GetBoxAxisComponent(axis) - axisOffset);
+        boxResults[^1].Position.SetBoxAxisComponent(axis, axisOffset + startPoint);
 
-        return results;
+        // incorporate the symbols, change to splits
+        splits[0] = new() { Box = boxResults[0], Symbol = split.Item1 };
+        splits[1] = new() { Box = boxResults[1], Symbol = split.Item2 };
+        for (int i = 2; i < boxResults.Length; i++) { splits[i] = new() { Box = boxResults[i], Symbol = extraSplits[i - 2].Item2 }; }
+
+        return splits;
     }
+
+
 
     /// <summary>
     /// Inset a box within the same footprint, good for trim and grout
@@ -558,10 +540,15 @@ public class BathroomTileGrammars : MonoBehaviour
     /// <param name="box"> box to inset </param>
     /// <param name="xPercent"> percentage of width to be taken up by insetting (split between both sides) </param>
     /// <param name="yPercent"> percentage of height to be taken up by insetting (split between both sides) </param>
-    /// <returns> array of five boxes. 0 = center. 1 = top, 2 = right, 3 = bottom, 4 = left </returns>
-    public static Box2D[] Inset(Box2D box, float xPercent, float yPercent)
+    /// <param name="symbolCenter"> symbol for the central box </param>
+    /// <param name="symbolTop"> symbol for the top box </param>
+    /// <param name="symbolRight"> symbol for the right box </param>
+    /// <param name="symbolBottom"> symbol for the bottom box </param>
+    /// <param name="symbolLeft"> symbol for the left box </param>
+    /// <returns> array of five splits. 0 = center. 1 = top, 2 = right, 3 = bottom, 4 = left </returns>
+    public static SplitData[] Inset(Box2D box, float xPercent, float yPercent, char symbolCenter, char symbolTop, char symbolRight, char symbolBottom, char symbolLeft)
     {
-        Box2D[] output = new Box2D[5];
+        Box2D[] outputBoxes = new Box2D[5];
         xPercent = Mathf.Clamp01(xPercent);
         yPercent = Mathf.Clamp01(yPercent);
 
@@ -569,23 +556,43 @@ public class BathroomTileGrammars : MonoBehaviour
         float borderYScale = box.Dimensions.y * yPercent * 0.5f;
 
         // center
-        output[0].Position = new(box.Position.x + borderXScale, box.Position.y + borderYScale);
-        output[0].Dimensions = new(box.Dimensions.x * (1 - xPercent), box.Dimensions.y * (1 - yPercent));
+        outputBoxes[0].Position = new(box.Position.x + borderXScale, box.Position.y + borderYScale);
+        outputBoxes[0].Dimensions = new(box.Dimensions.x * (1 - xPercent), box.Dimensions.y * (1 - yPercent));
         // top
-        output[1].Position = new(box.Position.x, box.Position.y + box.Dimensions.y - borderYScale);
-        output[1].Dimensions = new(box.Dimensions.x, borderYScale);
+        outputBoxes[1].Position = new(box.Position.x, box.Position.y + box.Dimensions.y - borderYScale);
+        outputBoxes[1].Dimensions = new(box.Dimensions.x, borderYScale);
         // right
-        output[2].Position = new(box.Position.x + box.Dimensions.x - borderXScale, box.Position.y + borderYScale);
-        output[2].Dimensions = new(borderXScale, box.Dimensions.y - (borderYScale * 2));
+        outputBoxes[2].Position = new(box.Position.x + box.Dimensions.x - borderXScale, box.Position.y + borderYScale);
+        outputBoxes[2].Dimensions = new(borderXScale, box.Dimensions.y - (borderYScale * 2));
         // bottom
-        output[3].Position = new(box.Position.x, box.Position.y);
-        output[3].Dimensions = new(box.Dimensions.x, borderYScale);
+        outputBoxes[3].Position = new(box.Position.x, box.Position.y);
+        outputBoxes[3].Dimensions = new(box.Dimensions.x, borderYScale);
         // left
-        output[4].Position = new(box.Position.x, box.Position.y + borderYScale);
-        output[4].Dimensions = new(borderXScale, box.Dimensions.y - (borderYScale * 2));
+        outputBoxes[4].Position = new(box.Position.x, box.Position.y + borderYScale);
+        outputBoxes[4].Dimensions = new(borderXScale, box.Dimensions.y - (borderYScale * 2));
 
-        return output;
+        return new SplitData[5]{
+            new(){Box = outputBoxes[0], Symbol = symbolCenter},
+            new(){Box = outputBoxes[1], Symbol = symbolTop},
+            new(){Box = outputBoxes[2], Symbol = symbolRight},
+            new(){Box = outputBoxes[3], Symbol = symbolBottom},
+            new(){Box = outputBoxes[4], Symbol = symbolLeft},
+        };
     }
+
+    // useful for simplufying authorship. Often all edges will map to the same symbol, such as a grout fill,
+    // so this option to specify the edges as one symbol, that is then instantiated to each edge individually is useful
+    /// <summary>
+    /// Inset a box within the same footprint, good for trim and grout
+    /// </summary>
+    /// <param name="box"> box to inset </param>
+    /// <param name="xPercent"> percentage of width to be taken up by insetting (split between both sides) </param>
+    /// <param name="yPercent"> percentage of height to be taken up by insetting (split between both sides) </param>
+    /// <param name="symbolCenter"> symbol for the central box </param>
+    /// <param name="symbolsEdges"> symbol for the edge boxes </param>
+    /// <returns> array of five splits. 0 = center. 1 = top, 2 = right, 3 = bottom, 4 = left </returns>
+    public static SplitData[] Inset(Box2D box, float xPercent, float yPercent, char symbolCenter, char symbolsEdges) => Inset(box, xPercent, yPercent, symbolCenter, symbolsEdges, symbolsEdges, symbolsEdges, symbolsEdges);
+
 
 
 
@@ -594,7 +601,6 @@ public class BathroomTileGrammars : MonoBehaviour
     [AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
     public class SplitRuleAttribute : Attribute
     {
-        public readonly bool IsOrgin;
         public readonly char Symbol;
         public readonly int ConstraintPriority;
         private readonly Type[] _constraintTypes;
@@ -614,54 +620,53 @@ public class BathroomTileGrammars : MonoBehaviour
                 return Constraints;
             }
         }
-        public SplitRuleAttribute(bool orginRule, char symbol, int constraintPriority, params Type[] constraints)
+        public SplitRuleAttribute(char symbol, int constraintPriority, params Type[] constraints)
         {
-            IsOrgin = orginRule;
             Symbol = symbol;
             ConstraintPriority = constraintPriority;
             _constraintTypes = constraints;
         }
     }
+
+    [AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
+    public class FillRuleAttribute : Attribute
+    {
+        public readonly char Symbol;
+        public readonly int ConstraintPriority;
+        private readonly Type[] _constraintTypes;
+        public IConstraint[] Constraints
+        {
+            get {
+                IConstraint[] Constraints = new IConstraint[_constraintTypes.Length];
+                for (int i = 0; i < _constraintTypes.Length; i++) {
+                    if (typeof(IConstraint).IsAssignableFrom(_constraintTypes[i])) {
+                        Constraints[i] = IConstraint.Instantiate(_constraintTypes[i]);
+                    }
+                    else {
+                        Debug.LogError($"Type assigned for constraint index {i} is invalid: it does not inherit from IConstraint");
+                    }
+                }
+
+                return Constraints;
+            }
+        }
+
+        public FillRuleAttribute(char symbol, int constraintPriority, params Type[] constraints)
+        {
+            Symbol = symbol;
+            ConstraintPriority = constraintPriority;
+            _constraintTypes = constraints;
+        }
+    }
+
+    [AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
+    public class OrginRuleAttribute : Attribute { }
 
     /// <summary>
     /// Attribute that defines a ruleset for generation. Just acts as a class label
     /// </summary>
     [AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
     public class RuleSetAttribute : Attribute { }
-
-
-    [AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
-    public class FillRuleAttribute : Attribute
-    {
-        public readonly bool IsOrgin;
-        public readonly char Symbol;
-        public readonly int ConstraintPriority;
-        private readonly Type[] _constraintTypes;
-        public IConstraint[] Constraints
-        {
-            get {
-                IConstraint[] Constraints = new IConstraint[_constraintTypes.Length];
-                for (int i = 0; i < _constraintTypes.Length; i++) {
-                    if (typeof(IConstraint).IsAssignableFrom(_constraintTypes[i])) {
-                        Constraints[i] = IConstraint.Instantiate(_constraintTypes[i]);
-                    }
-                    else {
-                        Debug.LogError($"Type assigned for constraint index {i} is invalid: it does not inherit from IConstraint");
-                    }
-                }
-
-                return Constraints;
-            }
-        }
-
-        public FillRuleAttribute(bool orginRule, char symbol, int constraintPriority, params Type[] constraints)
-        {
-            IsOrgin = orginRule;
-            Symbol = symbol;
-            ConstraintPriority = constraintPriority;
-            _constraintTypes = constraints;
-        }
-    }
 
 }
 
@@ -787,3 +792,50 @@ public static class Vector2Extensions
         else { v.y = value; }
     }
 }
+
+
+// constraint string processing
+public static class ConstraintParser
+{
+    public static void ParseConstraintString(string constraintString)
+    {
+        /* SPECS
+        // multimodal, can specify math directly, or a method name. methods will have attributes.
+        // multiple constraints can be specified
+        // multiple modes can be used in one constraint set
+        // formatting, "statement". statements are an invocation of a constraint. can be chained together
+        // String statement: "var > #"
+        // Method statement: "MethodName"
+        // changing statements - "var > 0, MethodNameA, MethodNameB, var < 6"
+        // use commas
+
+        // String statements --
+
+        // Variable links
+        // All splits have a box data. Specific chars can be used for the four relevant values
+        // Dimensions: Dx, Dy
+        // Position: Px, Py
+
+        // Logic symbols
+        // standard comparison symbols can be used. We here are strictly intrested in numeric comparison
+        // Symbols: <, >, <=, >=, ==, !=
+        
+        // Numbers, Parameters
+        // hardcoded numbers can be written in directly
+        // parameters should be written in such a way as to be convertable to reflections calls. Not important for first draft, circle back
+
+        // string statements can be converted into an anon function that fits the constraints signature pattern
+
+        // Method statements --
+
+        // Methodname should be written out in plain text. It must take in a Box, and return a bool
+        // it is worked out with reflection
+        // nudge the user about their spelling if it isin't found, this is prone to typos
+
+        */
+
+
+
+    }
+}
+

@@ -247,7 +247,7 @@ MonoBehaviour:
   - {fileID: 2100000, guid: 1457c2142ca325846a2673cfc8df1b33, type: 2}
   - {fileID: 2100000, guid: a2e69644ce9991e4f9508f600128cfed, type: 2}
   _seed: 0
-  _dimensions: {x: 32, y: 32}
+  _dimensions: {x: 16, y: 16}
   _position: {x: -8, y: -8}
 --- !u!4 &1343085434
 Transform:
