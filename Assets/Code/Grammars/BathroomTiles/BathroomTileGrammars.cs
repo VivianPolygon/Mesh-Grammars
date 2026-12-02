@@ -6,12 +6,8 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using Unity.VisualScripting;
-
-
 // Unity
 using UnityEngine;
-using UnityEngine.UIElements;
 
 public class BathroomTileGrammars : MonoBehaviour
 {
@@ -19,10 +15,11 @@ public class BathroomTileGrammars : MonoBehaviour
     // our tile generator will be provided an arbitrary "context", plane of arbitrary size. This is our orgin. 
 
     // Todo
-    // 1. Make codebase less terrible (Organize, split to documents)  | X
-    // 2. Make small authorship optimizations                         | X
+    // 1. Make codebase less terrible (Organize, split to documents)  | ~
+    // 2. Make small authorship optimizations                         | ~
 
 
+    #region "Unity Demo"
 
     [SerializeField] private Material[] _materials;
     [SerializeField] private int _seed;
@@ -44,29 +41,6 @@ public class BathroomTileGrammars : MonoBehaviour
         };
         Seed seed = new();
         seed.SetSeed(_seed);
-        SquareTiles sqT = new();
-        //BrickTiles brT = new();
-        //ElleryLilac elT = new();
-
-        /*
-        List<(Mesh, int)> meshes = RunRules(sqT, "X", testContext, seed);
-
-        // Mesh Concatenation
-        MeshDataSet[] meshData = new MeshDataSet[meshes.Count];
-        for (int i = 0; i < meshes.Count; i++) {
-            if (meshes[i].Item2 == 0) { meshData[i] = (new(meshes[i].Item1, new Material[1] { _materials[0] })); }
-            else { meshData[i] = (new(meshes[i].Item1, new Material[1] { _materials[1] })); }
-        }
-        MeshDataSet combinedData = MeshDataSet.ConcatenateMultipleMeshes(meshData);
-        Mesh meshCombined = combinedData.GenerateMesh();
-        meshCombined.name = "Bathroom Tiles Combined";
-        // Unity Display
-        _displayObj = new() {
-            name = "Bathroom Tile Grammar Display Object"
-        };
-        _displayObj.AddComponent<MeshFilter>().sharedMesh = meshCombined;
-        _displayObj.AddComponent<MeshRenderer>().sharedMaterials = _materials;
-        */
     }
 
     // Updates in real time when context parameters are changed
@@ -114,8 +88,20 @@ public class BathroomTileGrammars : MonoBehaviour
         _displayObj.AddComponent<MeshRenderer>().sharedMaterials = _materials;
     }
 
+    #endregion
 
 
+    #region Rule Organization and Running
+
+    /// <summary>
+    /// Run the grammar rules through for a ruleset
+    /// </summary>
+    /// <typeparam name="Ruleset"> the ruleset to run </typeparam>
+    /// <param name="rulesetInstance"> an instance of the ruleset class </param>
+    /// <param name="orginSymbol"> orgin symbol for the grammars, dependent on the ruleset in terms of what it does </param>
+    /// <param name="context"> starting Box2D for context </param>
+    /// <param name="seed"> seed for any randomness in generation </param>
+    /// <returns> set of meshes generated, with their material indicies </returns>
     public List<(Mesh, int)> RunRules<Ruleset>(Ruleset rulesetInstance, string orginSymbol, Box2D context, Seed seed) where Ruleset : class
     {
         if (typeof(Ruleset).GetCustomAttribute<RuleSetAttribute>() == null) {
@@ -133,7 +119,7 @@ public class BathroomTileGrammars : MonoBehaviour
                 }
             }
         }
-        MethodInfo orgin = SeededRandomListSelect(orginRules, seed);
+        MethodInfo orgin = Seed.SeededRandomListSelect(orginRules, ref seed);
         // run rules
 
         return RunUntillFill(orgin, context);
@@ -180,20 +166,30 @@ public class BathroomTileGrammars : MonoBehaviour
         }
 
     }
-
-
+    /// <summary>
+    /// Gets all rules within a ruleset, specified by type
+    /// </summary>
+    /// <param name="ruleset"> ruleset to search </param>
+    /// <returns> list of all rules methods </returns>
     private List<MethodInfo> GetRuleMethods(Type ruleset)
     {
-        MethodInfo[] methods = ruleset.GetMethods(BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Public);
+        MethodInfo[] methods = ruleset.GetMethods(BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Public); // make sure to get pribate fields
         List<MethodInfo> rules = new();
         foreach (MethodInfo method in methods) {
             if (method.GetCustomAttribute<SplitRuleAttribute>() != null) { rules.Add(method); }
-            if (method.GetCustomAttribute<FillRuleAttribute>() != null) { rules.Add(method); }
+            else if (method.GetCustomAttribute<FillRuleAttribute>() != null) { rules.Add(method); }
+            // warn user if they specify the rule attribute parent instead of split and fill rule
+            else if (method.GetCustomAttribute<RuleAttribute>() != null) { Debug.LogWarning($"Please use attribute {typeof(SplitRuleAttribute).Name} or {typeof(SplitRuleAttribute).Name} instead of their parent {typeof(RuleAttribute).Name} when labeling rules in a ruleset"); }
         }
 
         return rules;
     }
-
+    /// <summary>
+    /// get all rules with a specified symbol
+    /// </summary>
+    /// <param name="methods"> input of all potential rules (see GetRuleMethods) </param>
+    /// <param name="symbol"> symbol to search by </param>
+    /// <returns> sublist of valid methods, ones that have the specified symbol </returns>
     private List<MethodInfo> GetRulesWithSymbol(List<MethodInfo> methods, string symbol)
     {
         List<MethodInfo> output = new();
@@ -211,7 +207,13 @@ public class BathroomTileGrammars : MonoBehaviour
 
         return output;
     }
-
+    /// <summary>
+    /// batch a set of rules by their priority. Creates a list of lists, each list has only rules with the same priority.
+    /// The lists are then organized so that their indexes organize their priorities. the lowest index is the highest priority
+    /// </summary>
+    /// <param name="rules"> rules to sort. See RunRules, and GetRulesWithSymbol </param>
+    /// <returns> Creates a list of lists, each list has only rules with the same priority.
+    /// The lists are then organized so that their indexes organize their priorities. the lowest index is the highest priority. </returns>
     private List<List<MethodInfo>> BatchRulesByPriority(List<MethodInfo> rules)
     {
         List<List<MethodInfo>> output = new();
@@ -236,8 +238,14 @@ public class BathroomTileGrammars : MonoBehaviour
 
         return output;
     }
-
-
+    /// <summary>
+    /// Run a rule's constraints
+    /// </summary>
+    /// <typeparam name="Ruleset"> ruleset type </typeparam>
+    /// <param name="rulesetInstance"> instance of the ruleset </param>
+    /// <param name="rule"> rule to check </param>
+    /// <param name="context"> box context for the constraints to check </param>
+    /// <returns> true if constraint passed, false if it failed </returns>
     private bool ProcessRuleConstraints<Ruleset>(Ruleset rulesetInstance, MethodInfo rule, Box2D context) where Ruleset : class 
     {
         string constraints = rule.GetCustomAttribute<SplitRuleAttribute>()?.Constraints;
@@ -248,25 +256,7 @@ public class BathroomTileGrammars : MonoBehaviour
     }
 
 
-    private List<Type> GetConstraints(Type ruleset)
-    {
-        Type[] nestedTypes = ruleset.GetNestedTypes(BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Public);
-        List<Type> constraints = new();
-        foreach (Type type in nestedTypes) {
-            if (typeof(IConstraint).IsAssignableFrom(type)) { constraints.Add(type); }
-        }
-
-        return constraints;
-    }
-
-    private T SeededRandomListSelect<T>(List<T> list, Seed seed)
-    {
-        System.Random rand = Seed.GetSeededGenerator(seed);
-        return list[rand.Next(0, list.Count)];
-    }
-
-
-
+    #endregion
 
     [RuleSet]
     public class SquareTiles
@@ -276,14 +266,14 @@ public class BathroomTileGrammars : MonoBehaviour
         private SplitData[] SplitX(Box2D box) => Split(box, Axis.X, ("Y", "X", 1f));
 
         [SplitRule("X")]
-        private SplitData[] FinishX(Box2D box) => new SplitData[1] { new() { Box = box, Symbol = "Y" } };
+        private SplitData[] FinishX(Box2D box) => SymbolTransfer(box, "Y");
 
         // Y splitting
         [SplitRule("Y", 1, "ConstraintFunctionY")]
         private SplitData[] SplitY(Box2D box) => Split(box, Axis.Y, ("Grout", "Y", 1f));
 
         [SplitRule("Y")]
-        private SplitData[] FinishY(Box2D box) => new SplitData[1] { new() { Box = box, Symbol = "Grout" } };
+        private SplitData[] FinishY(Box2D box) => SymbolTransfer(box, "Grout");
 
         // Grouting
         [SplitRule("Grout")]
@@ -490,6 +480,9 @@ public class BathroomTileGrammars : MonoBehaviour
     }
     */
 
+    #region Splitting Functions
+
+    // --- SPLITTING, standard split operation
 
     // assume movement from left to right, top to bottom
     // for now, only acknowledge absolute units (positive)
@@ -534,7 +527,7 @@ public class BathroomTileGrammars : MonoBehaviour
         return splits;
     }
 
-
+    // --- INSETTING, macro for a series of splits to create a square in a square
 
     /// <summary>
     /// Inset a box within the same footprint, good for trim and grout
@@ -582,8 +575,9 @@ public class BathroomTileGrammars : MonoBehaviour
         };
     }
 
-    // useful for simplufying authorship. Often all edges will map to the same symbol, such as a grout fill,
+    // Useful for simplifying authorship. Often all edges will map to the same symbol, such as a grout fill,
     // so this option to specify the edges as one symbol, that is then instantiated to each edge individually is useful
+
     /// <summary>
     /// Inset a box within the same footprint, good for trim and grout
     /// </summary>
@@ -594,54 +588,78 @@ public class BathroomTileGrammars : MonoBehaviour
     /// <param name="symbolsEdges"> symbol for the edge boxes </param>
     /// <returns> array of five splits. 0 = center. 1 = top, 2 = right, 3 = bottom, 4 = left </returns>
     public static SplitData[] Inset(Box2D box, float xPercent, float yPercent, string symbolCenter, string symbolsEdges) => Inset(box, xPercent, yPercent, symbolCenter, symbolsEdges, symbolsEdges, symbolsEdges, symbolsEdges);
+    /// <summary>
+    /// Inset a box within the same footprint, good for trim and grout
+    /// </summary>
+    /// <param name="box"> box to inset </param>
+    /// <param name="insetPercent"> percentage of width and height to be taken up by insetting (split between both sides) </param>
+    /// <param name="symbolCenter"> symbol for the central box </param>
+    /// <param name="symbolTop"> symbol for the top box </param>
+    /// <param name="symbolRight"> symbol for the right box </param>
+    /// <param name="symbolBottom"> symbol for the bottom box </param>
+    /// <param name="symbolLeft"> symbol for the left box </param>
+    /// <returns> array of five splits. 0 = center. 1 = top, 2 = right, 3 = bottom, 4 = left </returns>
+    public static SplitData[] Inset(Box2D box, float insetPercent, string symbolCenter, string symbolTop, string symbolRight, string symbolBottom, string symbolLeft) => Inset(box, insetPercent, insetPercent, symbolCenter, symbolTop, symbolRight, symbolBottom, symbolLeft);
+    /// <summary>
+    /// Inset a box within the same footprint, good for trim and grout
+    /// </summary>
+    /// <param name="box"> box to inset </param>
+    /// <param name="insetPercent"> percentage of width and height to be taken up by insetting (split between both sides) </param>
+    /// <param name="symbolCenter"> symbol for the central box </param>
+    /// <param name="symbolsEdges"> symbol for the edge boxes </param>
+    /// <returns> array of five splits. 0 = center. 1 = top, 2 = right, 3 = bottom, 4 = left </returns>
+    public static SplitData[] Inset(Box2D box, float insetPercent, string symbolCenter, string symbolsEdges) => Inset(box, insetPercent, insetPercent, symbolCenter, symbolsEdges, symbolsEdges, symbolsEdges, symbolsEdges);
+
+    // --- SYMBOL TRANSFER, shorthad for keeping a box as is, but changing it's symbol
+
+    public static SplitData[] SymbolTransfer(Box2D box, string newSymbol) => new SplitData[1] { new() { Box = box, Symbol = newSymbol } };
 
 
+    #endregion
 
-
+    #region Attribute Components
 
     // Core Components
-    [AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
-    public class SplitRuleAttribute : Attribute
+
+    /// <summary>
+    /// Parent of SplitRule and FillRule attributes. Use these children instead of this.
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Method, AllowMultiple = true, Inherited = true)]
+    public class RuleAttribute : Attribute
     {
         public readonly string Symbol;
         public readonly int ConstraintPriority;
         public readonly string Constraints;
 
-        public SplitRuleAttribute(string symbol, string constraints = "")
+        public RuleAttribute(string symbol, string constraints = "")
         {
             Symbol = symbol;
             ConstraintPriority = 0;
             Constraints = constraints;
         }
-        public SplitRuleAttribute(string symbol, int constraintPriority, string constraints = "")
+        public RuleAttribute(string symbol, int constraintPriority, string constraints = "")
         {
             Symbol = symbol;
             ConstraintPriority = constraintPriority;
             Constraints = constraints;
         }
     }
-
-    [AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
-    public class FillRuleAttribute : Attribute
+    /// <summary>
+    /// Mark rule as a split rule, meaning it produces more boxes, and not fills
+    /// </summary>
+    public class SplitRuleAttribute : RuleAttribute
     {
-        public readonly string Symbol;
-        public readonly int ConstraintPriority;
-        public readonly string Constraints;
-
-        public FillRuleAttribute(string symbol, string constraints = "")
-        {
-            Symbol = symbol;
-            ConstraintPriority = 0;
-            Constraints = constraints;
-        }
-        public FillRuleAttribute(string symbol, int constraintPriority, string constraints = "")
-        {
-            Symbol = symbol;
-            ConstraintPriority = constraintPriority;
-            Constraints = constraints;
-        }
+        public SplitRuleAttribute(string symbol, string constraints = "") : base(symbol, constraints) { }
+        public SplitRuleAttribute(string symbol, int constraintPriority, string constraints = "") : base(symbol, constraintPriority, constraints) { }
     }
-
+    /// <summary>
+    /// Mark a rule as a fill rule, resulting in geometry
+    /// </summary>
+    public class FillRuleAttribute : RuleAttribute
+    {
+        public FillRuleAttribute(string symbol, string constraints = "") : base(symbol, constraints) { }
+        public FillRuleAttribute(string symbol, int constraintPriority, string constraints = "") : base(symbol, constraintPriority, constraints) { }
+    }
 
     /// <summary>
     /// Attribute that defines a ruleset for generation. Just acts as a class label
@@ -649,32 +667,19 @@ public class BathroomTileGrammars : MonoBehaviour
     [AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
     public class RuleSetAttribute : Attribute { }
 
+    #endregion
 }
-
 
 
 /// <summary>
-/// Define a constraint. Make sure the constraint class. 
-/// All that needs to be done for each one is to fill in the "Constraint" function 
-/// Make sure the constraint can be instantiated with no parameters. Either define a parameterless constructor, or define no constructors. 
+/// Core data representation of a box for thye grammar system
 /// </summary>
-public interface IConstraint
-{
-    public bool Constraint(Box2D box);
-    public static IConstraint Instantiate(Type constraint) => (IConstraint)Activator.CreateInstance(constraint);
-}
-
-
-
-
-
-// From previous pass
 public struct Box2D
 {
     public Vector2 Dimensions;
     public Vector2 Position; //lowest coord of the box
 
-    public Mesh GetPlane(Vector3 planeNormal)
+    public readonly Mesh GetPlane(Vector3 planeNormal)
     {
         Vector3 p1 = new(Position.x, 0, Position.y);
         Vector3 p2 = new(Position.x + Dimensions.x, 0, Position.y);
@@ -685,16 +690,19 @@ public struct Box2D
     }
 }
 
+/// <summary>
+/// Core data about a split
+/// </summary>
 public struct SplitData
 {
     public Box2D Box;
     public string Symbol;
 }
 
+/// <summary>
+/// 2D axis enumeration for easing authorship
+/// </summary>
 public enum Axis { X, Y }
-
-
-
 
 // "Borrowed" from music grammar system. useful for seeding. 
 /// <summary>
@@ -762,24 +770,26 @@ public class Seed
     /// <returns> Seeded (or unseeded if seed class instance or it's seed are null) system.random number generator </returns>
     public static System.Random GetSeededGenerator(Seed seed, int incrementGenerator = 1) => (seed != null && seed.HasSeed) ? new(seed.IncrementSeed(incrementGenerator)) : new();
 
-}
-
-public static class Vector2Extensions
-{
-    public static float GetBoxAxisComponent(this Vector2 v, Axis axis) => (axis == Axis.X) ? v.x : v.y;
-    public static void SetBoxAxisComponent(ref this Vector2 v, Axis axis, float value)
+    /// <summary>
+    /// Get a randomly selected index for a list
+    /// </summary>
+    /// <typeparam name="T"> list type </typeparam>
+    /// <param name="list"> list </param>
+    /// <param name="seed"> seed </param>
+    /// <returns></returns>
+    public static T SeededRandomListSelect<T>(List<T> list, ref Seed seed)
     {
-        if (axis == Axis.X) { v.x = value; }
-        else { v.y = value; }
+        System.Random rand = Seed.GetSeededGenerator(seed);
+        return list[rand.Next(0, list.Count)];
     }
+
 }
 
-
-// constraint string processing
+/// <summary>
+/// For parsing constraint strings
+/// </summary>
 public static class ConstraintParser
 {
-    // for parsing operations
-
     /// <summary>
     /// Binds strings that represent math operators to a integer priority (item 1) and a function for performing the operation (item 2)
     /// Parentheses not included, handled seperatly
@@ -789,7 +799,6 @@ public static class ConstraintParser
         { "*", (1, (a, b) => { return a * b; }) }, { "/", (1, (a, b) => { return a / b; }) },
         { "%", (1, (a, b) => { return a % b; }) },
     };
-
     /// <summary>
     /// Binds strings that represent logic operators to a function for performing the operation
     /// </summary>
@@ -798,7 +807,6 @@ public static class ConstraintParser
         { "<=", (a, b) => { return a <= b; } }, { ">=", (a, b) => { return a >= b; } }, // greater, less + equal
         { "==", (a, b) => { return Mathf.Approximately(a, b); } }, { "!=", (a, b) => { return !Mathf.Approximately(a, b); } }, // equal, not equal
     };
-
     /// <summary>
     /// Binds strings to box context variables. All letters should be lowercase to avoid casing issues when checking later (author input is converted to lower)
     /// </summary>
@@ -808,8 +816,6 @@ public static class ConstraintParser
         { "pos.x", (box) => {return box.Position.x; } },
         { "pos.y", (box) => {return box.Position.y; } },
     };
-
-
     /// <summary>
     /// Binds parentheses together and makes checking simple
     /// </summary>
@@ -819,9 +825,14 @@ public static class ConstraintParser
         { "{", "}" }, { "}", "{" }, // allows authoring with square brackets
     };
 
-
-
-
+    /// <summary>
+    /// Determines if a set of constraints holds
+    /// </summary>
+    /// <typeparam name="RulesetType"> type of the ruleset the constraints are for </typeparam>
+    /// <param name="rulesetInstance"> instant of the ruleset class </param>
+    /// <param name="constraintString"> string for constraints, can contain multiple constraint statements </param>
+    /// <param name="context"> box context for the split </param>
+    /// <returns> true if the constraint passed, false if it failed </returns>
     public static bool ParseConstraintString<RulesetType>(RulesetType rulesetInstance, string constraintString, Box2D context) where RulesetType : class
     {
         /* SPECS
@@ -860,12 +871,6 @@ public static class ConstraintParser
         // nudge the user about their spelling if it isin't found, this is prone to typos
 
         */
-
-
-        // 1. Extract statements
-        // 2a. Validate statements
-        // 2b. convert statements to functions
-        // 3. bundle to output function
 
         // if an empty or null string is, return true function (no constraints)
         if (constraintString == null || constraintString.Length == 0) { return true; }
@@ -1007,15 +1012,13 @@ public static class ConstraintParser
             return symbols;
         }
 
-
-
         bool ProcessComparisons(string[] symbols, Box2D box)
         {
             symbols = VariableConvert(symbols, box);
             return LOGICOPERATORS[symbols[1]].Invoke(float.Parse(symbols[0]), float.Parse(symbols[2]));
         }
 
-        // in the case of condensed writing, seperates out the symbols (i.e ( 2 - 3 ) vs [ 2 - 3 ] )
+        // in the case of condensed writing, seperates out the symbols (i.e [2-3] becomes [ 2 - 3 ] )
         string[] SymbolSplit(string[] symbols)
         {
             HashSet<string> extantSymbols = new();
@@ -1061,3 +1064,15 @@ public static class ConstraintParser
     }
 }
 
+/// <summary>
+/// Vector2 Extensions for use with Axis enumeration
+/// </summary>
+public static class Vector2Extensions
+{
+    public static float GetBoxAxisComponent(this Vector2 v, Axis axis) => (axis == Axis.X) ? v.x : v.y;
+    public static void SetBoxAxisComponent(ref this Vector2 v, Axis axis, float value)
+    {
+        if (axis == Axis.X) { v.x = value; }
+        else { v.y = value; }
+    }
+}
