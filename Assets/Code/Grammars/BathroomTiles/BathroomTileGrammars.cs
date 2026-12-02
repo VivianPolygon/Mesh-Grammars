@@ -6,12 +6,12 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using System.Text.RegularExpressions;
 using Unity.VisualScripting;
 
 
 // Unity
 using UnityEngine;
+using UnityEngine.UIElements;
 
 public class BathroomTileGrammars : MonoBehaviour
 {
@@ -19,12 +19,8 @@ public class BathroomTileGrammars : MonoBehaviour
     // our tile generator will be provided an arbitrary "context", plane of arbitrary size. This is our orgin. 
 
     // Todo
-    // 1. EXPLORE CONSTRAINTS AS STRINGS, SHOULD BE ABLE TO MAKE BOTH BASIC STRING EXPRESSIONS, AND CLASS BASED    | -
-    // 2. INSTEAD OF [ORGIN RULE], SPECIFY THE STARTING SYMBOL IN THE RUNRULES CALL                                | X
-
-
-
-
+    // 1. Make codebase less terrible (Organize, split to documents)  | X
+    // 2. Make small authorship optimizations                         | X
 
 
 
@@ -52,6 +48,53 @@ public class BathroomTileGrammars : MonoBehaviour
         //BrickTiles brT = new();
         //ElleryLilac elT = new();
 
+        /*
+        List<(Mesh, int)> meshes = RunRules(sqT, "X", testContext, seed);
+
+        // Mesh Concatenation
+        MeshDataSet[] meshData = new MeshDataSet[meshes.Count];
+        for (int i = 0; i < meshes.Count; i++) {
+            if (meshes[i].Item2 == 0) { meshData[i] = (new(meshes[i].Item1, new Material[1] { _materials[0] })); }
+            else { meshData[i] = (new(meshes[i].Item1, new Material[1] { _materials[1] })); }
+        }
+        MeshDataSet combinedData = MeshDataSet.ConcatenateMultipleMeshes(meshData);
+        Mesh meshCombined = combinedData.GenerateMesh();
+        meshCombined.name = "Bathroom Tiles Combined";
+        // Unity Display
+        _displayObj = new() {
+            name = "Bathroom Tile Grammar Display Object"
+        };
+        _displayObj.AddComponent<MeshFilter>().sharedMesh = meshCombined;
+        _displayObj.AddComponent<MeshRenderer>().sharedMaterials = _materials;
+        */
+    }
+
+    // Updates in real time when context parameters are changed
+    private void Update()
+    {
+        _dimensions = new(Mathf.Max(_dimensions.x, 1), Mathf.Max(_dimensions.y, 1)); // atleast 1 unit required
+
+        if (_dimObsv != _dimensions || _posObsv != _position) {
+            if (_displayObj != null) { Destroy(_displayObj); }
+            Setup();
+        }
+        _dimObsv = _dimensions;
+        _posObsv = _position;
+
+    }
+
+    private void Setup()
+    {
+        SquareTiles sqT = new();
+        if (_displayObj != null) { DestroyImmediate(_displayObj); }
+
+        Box2D testContext = new() {
+            Dimensions = _dimensions,
+            Position = _position
+        };
+        //Debug.Log("Constrants returned: " + ConstraintParser.ParseConstraintString(sqT, _testConstraintString, testContext).ToString());
+
+        Seed seed = new(); seed.SetSeed(_seed);
         List<(Mesh, int)> meshes = RunRules(sqT, "X", testContext, seed);
 
         // Mesh Concatenation
@@ -71,44 +114,16 @@ public class BathroomTileGrammars : MonoBehaviour
         _displayObj.AddComponent<MeshRenderer>().sharedMaterials = _materials;
     }
 
-    // Updates in real time when context parameters are changed
-    private void Update()
-    {
-        _dimensions = new(Mathf.Max(_dimensions.x, 1), Mathf.Max(_dimensions.y, 1)); // atleast 1 unit required
-
-        if (_dimObsv != _dimensions || _posObsv != _position) {
-            if (_displayObj != null) { Destroy(_displayObj); }
-            Start();
-        }
-
-        _dimObsv = _dimensions;
-        _posObsv = _position;
-
-        /*
-        if(Input.GetKeyDown(KeyCode.Space)) {
-            Box2D testContext = new() {
-                Dimensions = _dimensions,
-                Position = _position
-            };
-            Debug.Log("Constrants returned: " + ConstraintParser.ParseConstraintString(_testConstraintString, testContext).ToString());
-        }
-        */
-    }
-
 
 
     public List<(Mesh, int)> RunRules<Ruleset>(Ruleset rulesetInstance, string orginSymbol, Box2D context, Seed seed) where Ruleset : class
     {
-
-
         if (typeof(Ruleset).GetCustomAttribute<RuleSetAttribute>() == null) {
             Debug.LogError("Non-Ruleset class was inputted into RunRules. Make sure to mark your Rulesets with the [RuleSet] attribute");
             return new();
         }
 
         List<MethodInfo> fullRules = GetRuleMethods(typeof(Ruleset));
-        List<Type> constraints = GetConstraints(typeof(Ruleset));
-
         // find orgin symbol
         List<MethodInfo> orginRules = new();
         for (int i = 0; i < fullRules.Count; i++) {
@@ -798,9 +813,10 @@ public static class ConstraintParser
     /// <summary>
     /// Binds parentheses together and makes checking simple
     /// </summary>
-    public static readonly Dictionary<string, string> PARENTHESESBINDINGS = new() {
+    public static readonly Dictionary<string, string> BRACKETBINDINGS = new() {
         { "(", ")" }, { ")", "(" },
-        { "[", "]" }, { "]", "[" }, // allows authoring with square brackets too
+        { "[", "]" }, { "]", "[" }, // allows authoring with square brackets
+        { "{", "}" }, { "}", "{" }, // allows authoring with square brackets
     };
 
 
@@ -875,9 +891,10 @@ public static class ConstraintParser
                 if (!(bool)method.Invoke(rulesetInstance, new object[1] { context })) { return false; }
             }
             else {
-                // process the statement into a function
+                // process the statement as string
                 string[] symbols = statement.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                bool outcome = ProcessComparisons(ProcessSymbolMath(symbols, context));
+                string[] symbolsSplit = SymbolSplit(symbols);
+                bool outcome = ProcessComparisons(ProcessSymbolMath(symbolsSplit, context), context);
                 if(!outcome) { return false; }
             }
         }
@@ -887,46 +904,160 @@ public static class ConstraintParser
 
         string[] ProcessSymbolMath(string[] symbols, Box2D box)
         {
-            // first, convert variables to values
+
+            // first, sort out brackets
+            Stack<int> bracketStarts = new();
+            Queue<(int, int)> bracketSymbolIndexRanges = new(); // excludes brackets themselves
+
             for(int i = 0; i < symbols.Length; i++) {
+                if (BRACKETBINDINGS.Keys.Contains(symbols[i])) {
+                    // is it a closing bracket?
+                    if(bracketStarts.Count > 0 && BRACKETBINDINGS[symbols[bracketStarts.Peek()]] == symbols[i]) {
+                        // closing bracket
+                        bracketSymbolIndexRanges.Enqueue((bracketStarts.Pop() + 1, i - 1));
+                    }
+                    else { bracketStarts.Push(i); } // opening bracket
+                }
+            }
+
+            // second, process brackets
+            List<string> symbolList = symbols.ToList();
+            while (bracketSymbolIndexRanges.Count > 0) {
+                (int, int) range = bracketSymbolIndexRanges.Dequeue();
+                string producedSymbol = PerformMathSequence(symbolList.GetRange(range.Item1, range.Item2 - range.Item1 + 1).ToArray(), box);
+                int substitutionLength = range.Item2 - range.Item1 + 3;
+                symbolList[range.Item1 - 1] = producedSymbol;
+                for(int i = range.Item1 + substitutionLength; i < symbolList.Count; i++) {
+                    symbolList[i - substitutionLength] = symbolList[i - 1]; // overwrite
+                }
+                symbolList.RemoveRange(symbolList.Count - substitutionLength, substitutionLength - 1);
+
+                // because we adjusted the array indexing, we need to also adjust the bracket indexing
+                Queue<(int, int)> tempBracketSymbolIndexRanges = new();
+                foreach ((int, int) indexRange in bracketSymbolIndexRanges) {
+                    (int, int) currentRange = indexRange;
+                    if(indexRange.Item1 > range.Item2) { currentRange.Item1 -= (substitutionLength - 1); }
+                    if(indexRange.Item2 > range.Item2) { currentRange.Item2 -= (substitutionLength - 1); }
+                    tempBracketSymbolIndexRanges.Enqueue(currentRange);
+                }
+                bracketSymbolIndexRanges = tempBracketSymbolIndexRanges; //overwrite with updated ranges
+
+            }
+
+
+            // final processing after brackets
+            if (symbolList.Count > 3) {
+                string symbol = PerformMathSequence(symbolList.GetRange(0, symbolList.Count - 2).ToArray(), box);
+                string[] output = new string[3] { symbol, symbolList[^2], symbolList[^1] };
+                return output;
+                
+            }
+            else { return symbolList.ToArray(); }
+
+
+            string PerformMathSequence(string[] symbols, Box2D box)
+            {
+                // first, convert variables to values
+                symbols = VariableConvert(symbols, box);
+
+                // second, get operator priorities
+                List<int> priorities = new();
+                foreach ((int, Func<float, float, float>) value in MATHOPERATORS.Values) {
+                    if (!priorities.Contains(value.Item1)) { priorities.Add(value.Item1); }
+                }
+                priorities.Sort();
+                priorities.Reverse(); // highest to lowest
+
+                // third, perform operations
+                List<string> symbolList = symbols.ToList();
+                for (int j = 0; j < priorities.Count; j++) {
+                    int priority = priorities[j];
+                    for (int i = 1; i < symbolList.Count; i++) {
+                        if (MATHOPERATORS.TryGetValue(symbolList[i], out (int, Func<float, float, float>) @operator) && @operator.Item1 == priority) {
+                            float operationResult = @operator.Item2(float.Parse(symbolList[i - 1]), float.Parse(symbolList[i + 1]));
+                            // adjust array
+                            symbolList[i - 1] = operationResult.ToString(); // writes result
+                            for (int k = i + 2; k < symbolList.Count; k++) {
+                                symbolList[k - 2] = symbolList[k]; // shift over by two, overwriting used up values
+                            }
+                            // remove last two entries
+                            symbolList.RemoveAt(symbolList.Count - 1);
+                            symbolList.RemoveAt(symbolList.Count - 1);
+                            i--;
+                        }
+                    }
+                }
+
+                return symbolList[0];
+            }
+
+
+
+
+
+        }
+
+        string[] VariableConvert(string[] symbols, Box2D box)
+        {
+            for (int i = 0; i < symbols.Length; i++) {
                 if (BOXVARIABLES.ContainsKey(symbols[i].ToLower())) {
                     symbols[i] = BOXVARIABLES[symbols[i].ToLower()].Invoke(box).ToString(); // overwrite with variable converted to string
                 }
             }
+            return symbols;
+        }
 
-            // second, get operator priorities
-            List<int> priorities = new();
-            foreach ((int, Func<float, float, float>) value in MATHOPERATORS.Values) {
-                if (!priorities.Contains(value.Item1)) { priorities.Add(value.Item1); }
+
+
+        bool ProcessComparisons(string[] symbols, Box2D box)
+        {
+            symbols = VariableConvert(symbols, box);
+            return LOGICOPERATORS[symbols[1]].Invoke(float.Parse(symbols[0]), float.Parse(symbols[2]));
+        }
+
+        // in the case of condensed writing, seperates out the symbols (i.e ( 2 - 3 ) vs [ 2 - 3 ] )
+        string[] SymbolSplit(string[] symbols)
+        {
+            HashSet<string> extantSymbols = new();
+            List<string> symbolOutput = new();
+
+            // 1. populate extant symbols
+            int maxSymbolLength = 1;
+            foreach (string symbol in MATHOPERATORS.Keys) { 
+                extantSymbols.Add(symbol); 
+                maxSymbolLength = symbol.Length > maxSymbolLength ? symbol.Length : maxSymbolLength; 
             }
-            priorities.Sort(); 
-            priorities.Reverse(); // highest to lowest
+            foreach (string symbol in LOGICOPERATORS.Keys) {
+                extantSymbols.Add(symbol);
+                maxSymbolLength = symbol.Length > maxSymbolLength ? symbol.Length : maxSymbolLength;
+            }
+            foreach (string symbol in BRACKETBINDINGS.Keys) { 
+                extantSymbols.Add(symbol);
+                maxSymbolLength = symbol.Length > maxSymbolLength ? symbol.Length : maxSymbolLength;
+            }
 
-            // third, perform operations
-            List<string> symbolList = symbols.ToList();
-            for (int j = 0; j < priorities.Count; j++) {
-                int priority = priorities[j]; 
-                for(int i = 1; i < symbolList.Count; i++) {
-                    if (MATHOPERATORS.TryGetValue(symbolList[i], out (int, Func<float, float, float>) @operator) && @operator.Item1 == priority) {
-                        float operationResult = @operator.Item2(float.Parse(symbolList[i - 1]), float.Parse(symbolList[i + 1]));
-                        // adjust array
-                        symbolList[i - 1] = operationResult.ToString(); // writes result
-                        for(int k = i + 2; k < symbolList.Count; k++) {
-                            symbolList[k - 2] = symbolList[k]; // shift over by two, overwriting used up values
+            // 2. check and split/add
+            List<string> splittingSymbols = symbols.ToList();
+            for(int l = maxSymbolLength; l > 0; l--) {
+                for(int i = 0; i < splittingSymbols.Count; i++) {
+                    for(int j = 0; j < splittingSymbols[i].Length - l + 1; j++) {
+                        string symbolSlice = splittingSymbols[i][j..(j+l)]; //gets slice of symbol
+                        string symbol = splittingSymbols[i];
+                        if (extantSymbols.Contains(symbolSlice) && symbol.Length > l) {
+                            // substring matches a symbol
+                            if (j > 0) { splittingSymbols.Insert(i, symbol[0..j]); i++; } // before
+                            if (j + l < symbol.Length) { splittingSymbols.Insert(i + 1, symbol[(j+l)..symbol.Length]); } // after
+                            splittingSymbols[i] = symbolSlice;
+                            i--;
+                            j = 0;
                         }
-                        // remove last two entries
-                        symbolList.RemoveAt(symbolList.Count - 1);
-                        symbolList.RemoveAt(symbolList.Count - 1);
-                        i--;
                     }
                 }
             }
 
-            return symbolList.ToArray();
+            symbolOutput = splittingSymbols;
+            return symbolOutput.ToArray();
         }
-
-        bool ProcessComparisons(string[] symbols) => LOGICOPERATORS[symbols[1]].Invoke(float.Parse(symbols[0]), float.Parse(symbols[2]));
-
     }
 }
 

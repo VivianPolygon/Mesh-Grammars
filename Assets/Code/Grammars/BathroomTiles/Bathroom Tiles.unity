@@ -294,7 +294,7 @@ MonoBehaviour:
   _seed: 0
   _dimensions: {x: 16, y: 16}
   _position: {x: -8, y: -8}
-  _testConstraintString: 1 > 0, 1 < 0
+  _testConstraintString: 5+(3+2) > 0
 --- !u!4 &1343085434
 Transform:
   m_ObjectHideFlags: 0
