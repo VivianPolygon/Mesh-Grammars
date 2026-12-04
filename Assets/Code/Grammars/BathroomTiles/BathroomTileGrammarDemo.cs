@@ -9,18 +9,8 @@ using System.Reflection;
 // Unity
 using UnityEngine;
 
-public class BathroomTileGrammars : MonoBehaviour
+public class BathroomTileGrammarDemo : MonoBehaviour
 {
-    // we need a means to define boxes, to split them, and to define rules for this. 
-    // our tile generator will be provided an arbitrary "context", plane of arbitrary size. This is our orgin. 
-
-    // Todo
-    // 1. Make codebase less terrible (Organize, split to documents)  | ~
-    // 2. Make small authorship optimizations                         | ~
-
-
-    #region "Unity Demo"
-
     [SerializeField] private Material[] _materials;
     [SerializeField] private int _seed;
 
@@ -69,7 +59,7 @@ public class BathroomTileGrammars : MonoBehaviour
         //Debug.Log("Constrants returned: " + ConstraintParser.ParseConstraintString(sqT, _testConstraintString, testContext).ToString());
 
         Seed seed = new(); seed.SetSeed(_seed);
-        List<(Mesh, int)> meshes = RunRules(sqT, "X", testContext, seed);
+        List<(Mesh, int)> meshes = BathroomTileGrammarRunner.RunRules(sqT, "X", testContext, seed);
 
         // Mesh Concatenation
         MeshDataSet[] meshData = new MeshDataSet[meshes.Count];
@@ -87,12 +77,13 @@ public class BathroomTileGrammars : MonoBehaviour
         _displayObj.AddComponent<MeshFilter>().sharedMesh = meshCombined;
         _displayObj.AddComponent<MeshRenderer>().sharedMaterials = _materials;
     }
+}
 
-    #endregion
-
-
-    #region Rule Organization and Running
-
+/// <summary>
+/// Run bathroom tile rules to generate a mesh
+/// </summary>
+public static class BathroomTileGrammarRunner
+{
     /// <summary>
     /// Run the grammar rules through for a ruleset
     /// </summary>
@@ -102,13 +93,8 @@ public class BathroomTileGrammars : MonoBehaviour
     /// <param name="context"> starting Box2D for context </param>
     /// <param name="seed"> seed for any randomness in generation </param>
     /// <returns> set of meshes generated, with their material indicies </returns>
-    public List<(Mesh, int)> RunRules<Ruleset>(Ruleset rulesetInstance, string orginSymbol, Box2D context, Seed seed) where Ruleset : class
+    public static List<(Mesh, int)> RunRules<Ruleset>(Ruleset rulesetInstance, string orginSymbol, Box2D context, Seed seed) where Ruleset : class
     {
-        if (typeof(Ruleset).GetCustomAttribute<RuleSetAttribute>() == null) {
-            Debug.LogError("Non-Ruleset class was inputted into RunRules. Make sure to mark your Rulesets with the [RuleSet] attribute");
-            return new();
-        }
-
         List<MethodInfo> fullRules = GetRuleMethods(typeof(Ruleset));
         // find orgin symbol
         List<MethodInfo> orginRules = new();
@@ -171,7 +157,7 @@ public class BathroomTileGrammars : MonoBehaviour
     /// </summary>
     /// <param name="ruleset"> ruleset to search </param>
     /// <returns> list of all rules methods </returns>
-    private List<MethodInfo> GetRuleMethods(Type ruleset)
+    private static List<MethodInfo> GetRuleMethods(Type ruleset)
     {
         MethodInfo[] methods = ruleset.GetMethods(BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Public); // make sure to get pribate fields
         List<MethodInfo> rules = new();
@@ -190,7 +176,7 @@ public class BathroomTileGrammars : MonoBehaviour
     /// <param name="methods"> input of all potential rules (see GetRuleMethods) </param>
     /// <param name="symbol"> symbol to search by </param>
     /// <returns> sublist of valid methods, ones that have the specified symbol </returns>
-    private List<MethodInfo> GetRulesWithSymbol(List<MethodInfo> methods, string symbol)
+    private static List<MethodInfo> GetRulesWithSymbol(List<MethodInfo> methods, string symbol)
     {
         List<MethodInfo> output = new();
         for (int i = 0; i < methods.Count; i++) {
@@ -214,7 +200,7 @@ public class BathroomTileGrammars : MonoBehaviour
     /// <param name="rules"> rules to sort. See RunRules, and GetRulesWithSymbol </param>
     /// <returns> Creates a list of lists, each list has only rules with the same priority.
     /// The lists are then organized so that their indexes organize their priorities. the lowest index is the highest priority. </returns>
-    private List<List<MethodInfo>> BatchRulesByPriority(List<MethodInfo> rules)
+    private static List<List<MethodInfo>> BatchRulesByPriority(List<MethodInfo> rules)
     {
         List<List<MethodInfo>> output = new();
         Dictionary<int, List<MethodInfo>> dictSort = new();
@@ -246,7 +232,7 @@ public class BathroomTileGrammars : MonoBehaviour
     /// <param name="rule"> rule to check </param>
     /// <param name="context"> box context for the constraints to check </param>
     /// <returns> true if constraint passed, false if it failed </returns>
-    private bool ProcessRuleConstraints<Ruleset>(Ruleset rulesetInstance, MethodInfo rule, Box2D context) where Ruleset : class 
+    private static bool ProcessRuleConstraints<Ruleset>(Ruleset rulesetInstance, MethodInfo rule, Box2D context) where Ruleset : class
     {
         string constraints = rule.GetCustomAttribute<SplitRuleAttribute>()?.Constraints;
         constraints ??= rule.GetCustomAttribute<FillRuleAttribute>()?.Constraints;
@@ -254,422 +240,7 @@ public class BathroomTileGrammars : MonoBehaviour
         if (constraints == "") { return true; } // no constraints, always passes
         else { return ConstraintParser.ParseConstraintString(rulesetInstance, constraints, context); }
     }
-
-
-    #endregion
-
-    [RuleSet]
-    public class SquareTiles
-    {
-        // X splitting
-        [SplitRule("X", 1, "Dim.X > 1")]
-        private SplitData[] SplitX(Box2D box) => Split(box, Axis.X, ("Y", "X", 1f));
-
-        [SplitRule("X")]
-        private SplitData[] FinishX(Box2D box) => SymbolTransfer(box, "Y");
-
-        // Y splitting
-        [SplitRule("Y", 1, "ConstraintFunctionY")]
-        private SplitData[] SplitY(Box2D box) => Split(box, Axis.Y, ("Grout", "Y", 1f));
-
-        [SplitRule("Y")]
-        private SplitData[] FinishY(Box2D box) => SymbolTransfer(box, "Grout");
-
-        // Grouting
-        [SplitRule("Grout")]
-        private SplitData[] Grout(Box2D box) => Inset(box, 0.065f, 0.065f, "tile fill", "grout fill");
-        
-        // Fills
-        [FillRule("tile fill")]
-        private (Mesh, int) Fill_tile(Box2D box) => (box.GetPlane(Vector3.up), 0);
-
-        [FillRule("grout fill")]
-        private (Mesh, int) Fill_grout(Box2D box) => (box.GetPlane(Vector3.up), 1);
-
-        // function constraint example
-        private bool ConstraintFunctionY(Box2D box) => box.Dimensions.y > 1;
-
-    }
-
-    /*
-    [RuleSet]
-    public class BrickTiles
-    {
-        // Get brick row pairs splitting
-        //[StartSymbol("Y", "Y >= 2")]
-
-        [SplitRule(true, 'Y', 1, typeof(UnitConstraintY))]
-        private SplitData[] SplitX(Box2D box)
-        {
-            Box2D[] splits = Split(box, Axis.Y, 2);
-            return new SplitData[2] {
-                new(){ Box = splits[0], Symbol = 'P' },
-                new(){ Box = splits[1], Symbol = 'Y' }
-            };
-        }
-        // Get pair of rows, one if offset 50%
-        [SplitRule(false, 'P', 1)]
-        private SplitData[] SplitRowPair(Box2D box)
-        {
-            Box2D[] splits = Split(box, Axis.Y, 1);
-            return new SplitData[2] {
-                new(){ Box = splits[0], Symbol = 'A' },
-                new(){ Box = splits[1], Symbol = 'B' }
-            };
-        }
-        // For start of half of rows, create half tile
-        [SplitRule(false, 'A', 0)]
-        private SplitData[] TileRowStart(Box2D box)
-        {
-            Box2D[] splits = Split(box, Axis.X, 1);
-            return new SplitData[2] {
-                new(){ Box = splits[0], Symbol = 'T' },
-                new(){ Box = splits[1], Symbol = 'B' }
-            };
-        }
-        // Standard tow march
-        [SplitRule(false, 'B', 1, typeof(RowSplit))]
-        private SplitData[] TileRowTread(Box2D box)
-        {
-            Box2D[] splits = Split(box, Axis.X, 2);
-            return new SplitData[2] {
-                new(){ Box = splits[0], Symbol = 'T' },
-                new(){ Box = splits[1], Symbol = 'B' }
-            };
-        }
-        // End of row half tiles
-        [SplitRule(false, 'B', 0)]
-        private SplitData[] TileRowTreadFinish(Box2D box)
-        {
-            return new SplitData[1] {
-                new(){ Box = box, Symbol = 'T' }
-            };
-        }
-        // Grout tiles
-        [SplitRule(false, 'T', 0)]
-        private SplitData[] Grout(Box2D box)
-        {
-            Box2D[] splits = Inset(box, 0.05f, 0.05f);
-            return new SplitData[5] {
-                new(){ Box = splits[0], Symbol = 't' },
-                new(){ Box = splits[1], Symbol = 'g' },
-                new(){ Box = splits[2], Symbol = 'g' },
-                new(){ Box = splits[3], Symbol = 'g' },
-                new(){ Box = splits[4], Symbol = 'g' }
-            };
-        }
-        // Fills
-        [FillRule(false, 't', 0)]
-        private (Mesh, int) Fill_t(Box2D box) => (box.GetPlane(Vector3.up), 0);
-        [FillRule(false, 'g', 0)]
-        private (Mesh, int) Fill_g(Box2D box) => (box.GetPlane(Vector3.up), 1);
-
-        // Constraints
-        public class UnitConstraintY : IConstraint
-        {
-            public bool Constraint(Box2D box) => box.Dimensions.y > 2;
-        }
-        public class RowSplit : IConstraint
-        {
-            public bool Constraint(Box2D box) => box.Dimensions.x > 2;
-        }
-
-    }
-
-    [RuleSet]
-    public class ElleryLilac
-    {
-        // Get brick row pairs splitting
-        [SplitRule(true, 'A', 1, typeof(UnitConstraintA))]
-        private SplitData[] SplitA(Box2D box)
-        {
-            Box2D[] splits = Split(box, Axis.X, 7);
-            return new SplitData[2] {
-                new(){ Box = splits[0], Symbol = '1' },
-                new(){ Box = splits[1], Symbol = 'B' }
-            };
-        }
-        [SplitRule(false, 'A', 0)]
-        private SplitData[] SplitAEnd(Box2D box)
-        {
-            return new SplitData[1] {
-                new(){ Box = box, Symbol = 'Y' },
-            };
-        }
-
-        // Get brick row pairs splitting
-        [SplitRule(false, 'B', 1, typeof(UnitConstraintB))]
-        private SplitData[] SplitB(Box2D box)
-        {
-            Box2D[] splits = Split(box, Axis.X, 8);
-            return new SplitData[2] {
-                new(){ Box = splits[0], Symbol = 'Y' },
-                new(){ Box = splits[1], Symbol = 'A' }
-            };
-        }
-
-        [SplitRule(false, '1', 0)]
-        private SplitData[] Split1(Box2D box)
-        {
-            Box2D[] splits = Split(box, Axis.X, 1, 1, 1, 2, 1, 1);
-            return new SplitData[7] {
-                new(){ Box = splits[0], Symbol = 'Y' },
-                new(){ Box = splits[1], Symbol = 'Y' },
-                new(){ Box = splits[2], Symbol = 'Y' },
-                new(){ Box = splits[3], Symbol = 'Y' },
-                new(){ Box = splits[4], Symbol = 'Y' },
-                new(){ Box = splits[5], Symbol = 'Y' },
-                new(){ Box = splits[6], Symbol = 'Y' }
-            };
-        }
-
-
-        [SplitRule(false, 'Y', 1, typeof(UnitConstraintY))]
-        private SplitData[] SplitY(Box2D box)
-        {
-            Box2D[] splits = Split(box, Axis.Y, 1);
-            return new SplitData[2] {
-                new(){ Box = splits[0], Symbol = 'T' },
-                new(){ Box = splits[1], Symbol = 'Y' },
-            };
-        }
-        [SplitRule(false, 'Y', 0)]
-        private SplitData[] SplitYFinish(Box2D box)
-        {
-            return new SplitData[1] {
-                new(){ Box = box, Symbol = 'T' },
-            };
-        }
-
-
-        // Grout tiles
-        [SplitRule(false, 'T', 0)]
-        private SplitData[] Grout(Box2D box)
-        {
-            Box2D[] splits = Inset(box, 0.075f, 0.075f);
-            return new SplitData[5] {
-                new(){ Box = splits[0], Symbol = 't' },
-                new(){ Box = splits[1], Symbol = 'g' },
-                new(){ Box = splits[2], Symbol = 'g' },
-                new(){ Box = splits[3], Symbol = 'g' },
-                new(){ Box = splits[4], Symbol = 'g' }
-            };
-        }
-        // Fills
-        [FillRule(false, 't', 0)]
-        private (Mesh, int) Fill_t(Box2D box) => (box.GetPlane(Vector3.up), 0);
-        [FillRule(false, 'g', 0)]
-        private (Mesh, int) Fill_g(Box2D box) => (box.GetPlane(Vector3.up), 1);
-
-
-
-
-        public class UnitConstraintA : IConstraint
-        {
-            public bool Constraint(Box2D box) => box.Dimensions.x > 8;
-        }
-        public class UnitConstraintB : IConstraint
-        {
-            public bool Constraint(Box2D box) => box.Dimensions.x > 7;
-        }
-        public class UnitConstraintY : IConstraint
-        {
-            public bool Constraint(Box2D box) => box.Dimensions.y > 1;
-        }
-
-    }
-    */
-
-    #region Splitting Functions
-
-    // --- SPLITTING, standard split operation
-
-    // assume movement from left to right, top to bottom
-    // for now, only acknowledge absolute units (positive)
-    /// <summary>
-    ///perform splits and write to array
-    /// </summary>
-    /// <param name="box"> box for context </param>
-    /// <param name="axis"> axis to split along </param>
-    /// <param name="split"> numeric split value, absolute sizes </param>
-    /// <param name="extraSplits"> additional split values </param>
-    /// <returns> array of split boxes </returns>
-    public static SplitData[] Split(Box2D box, Axis axis, (string, string, float) split, params (float, string)[] extraSplits)
-    {
-        // set up output
-        Box2D[] boxResults = new Box2D[extraSplits.Length + 2];
-        SplitData[] splits = new SplitData[boxResults.Length];
-
-        // get the first box
-        boxResults[0] = box;
-        boxResults[0].Dimensions.SetBoxAxisComponent(axis, split.Item3);
-        float startPoint = box.Position.GetBoxAxisComponent(axis);
-        float axisOffset = split.Item3;
-
-        // gets the extra splits' box
-        for (int i = 1; i < extraSplits.Length + 1; i++) {
-            boxResults[i] = box;
-            boxResults[i].Dimensions.SetBoxAxisComponent(axis, extraSplits[i - 1].Item1);
-            boxResults[i].Position.SetBoxAxisComponent(axis, axisOffset + startPoint);
-            axisOffset += extraSplits[i - 1].Item1;
-        }
-
-        // gets the last box
-        boxResults[^1] = box;
-        boxResults[^1].Dimensions.SetBoxAxisComponent(axis, box.Dimensions.GetBoxAxisComponent(axis) - axisOffset);
-        boxResults[^1].Position.SetBoxAxisComponent(axis, axisOffset + startPoint);
-
-        // incorporate the symbols, change to splits
-        splits[0] = new() { Box = boxResults[0], Symbol = split.Item1 };
-        splits[1] = new() { Box = boxResults[1], Symbol = split.Item2 };
-        for (int i = 2; i < boxResults.Length; i++) { splits[i] = new() { Box = boxResults[i], Symbol = extraSplits[i - 2].Item2 }; }
-
-        return splits;
-    }
-
-    // --- INSETTING, macro for a series of splits to create a square in a square
-
-    /// <summary>
-    /// Inset a box within the same footprint, good for trim and grout
-    /// </summary>
-    /// <param name="box"> box to inset </param>
-    /// <param name="xPercent"> percentage of width to be taken up by insetting (split between both sides) </param>
-    /// <param name="yPercent"> percentage of height to be taken up by insetting (split between both sides) </param>
-    /// <param name="symbolCenter"> symbol for the central box </param>
-    /// <param name="symbolTop"> symbol for the top box </param>
-    /// <param name="symbolRight"> symbol for the right box </param>
-    /// <param name="symbolBottom"> symbol for the bottom box </param>
-    /// <param name="symbolLeft"> symbol for the left box </param>
-    /// <returns> array of five splits. 0 = center. 1 = top, 2 = right, 3 = bottom, 4 = left </returns>
-    public static SplitData[] Inset(Box2D box, float xPercent, float yPercent, string symbolCenter, string symbolTop, string symbolRight, string symbolBottom, string symbolLeft)
-    {
-        Box2D[] outputBoxes = new Box2D[5];
-        xPercent = Mathf.Clamp01(xPercent);
-        yPercent = Mathf.Clamp01(yPercent);
-
-        float borderXScale = box.Dimensions.x * xPercent * 0.5f;
-        float borderYScale = box.Dimensions.y * yPercent * 0.5f;
-
-        // center
-        outputBoxes[0].Position = new(box.Position.x + borderXScale, box.Position.y + borderYScale);
-        outputBoxes[0].Dimensions = new(box.Dimensions.x * (1 - xPercent), box.Dimensions.y * (1 - yPercent));
-        // top
-        outputBoxes[1].Position = new(box.Position.x, box.Position.y + box.Dimensions.y - borderYScale);
-        outputBoxes[1].Dimensions = new(box.Dimensions.x, borderYScale);
-        // right
-        outputBoxes[2].Position = new(box.Position.x + box.Dimensions.x - borderXScale, box.Position.y + borderYScale);
-        outputBoxes[2].Dimensions = new(borderXScale, box.Dimensions.y - (borderYScale * 2));
-        // bottom
-        outputBoxes[3].Position = new(box.Position.x, box.Position.y);
-        outputBoxes[3].Dimensions = new(box.Dimensions.x, borderYScale);
-        // left
-        outputBoxes[4].Position = new(box.Position.x, box.Position.y + borderYScale);
-        outputBoxes[4].Dimensions = new(borderXScale, box.Dimensions.y - (borderYScale * 2));
-
-        return new SplitData[5]{
-            new(){Box = outputBoxes[0], Symbol = symbolCenter},
-            new(){Box = outputBoxes[1], Symbol = symbolTop},
-            new(){Box = outputBoxes[2], Symbol = symbolRight},
-            new(){Box = outputBoxes[3], Symbol = symbolBottom},
-            new(){Box = outputBoxes[4], Symbol = symbolLeft},
-        };
-    }
-
-    // Useful for simplifying authorship. Often all edges will map to the same symbol, such as a grout fill,
-    // so this option to specify the edges as one symbol, that is then instantiated to each edge individually is useful
-
-    /// <summary>
-    /// Inset a box within the same footprint, good for trim and grout
-    /// </summary>
-    /// <param name="box"> box to inset </param>
-    /// <param name="xPercent"> percentage of width to be taken up by insetting (split between both sides) </param>
-    /// <param name="yPercent"> percentage of height to be taken up by insetting (split between both sides) </param>
-    /// <param name="symbolCenter"> symbol for the central box </param>
-    /// <param name="symbolsEdges"> symbol for the edge boxes </param>
-    /// <returns> array of five splits. 0 = center. 1 = top, 2 = right, 3 = bottom, 4 = left </returns>
-    public static SplitData[] Inset(Box2D box, float xPercent, float yPercent, string symbolCenter, string symbolsEdges) => Inset(box, xPercent, yPercent, symbolCenter, symbolsEdges, symbolsEdges, symbolsEdges, symbolsEdges);
-    /// <summary>
-    /// Inset a box within the same footprint, good for trim and grout
-    /// </summary>
-    /// <param name="box"> box to inset </param>
-    /// <param name="insetPercent"> percentage of width and height to be taken up by insetting (split between both sides) </param>
-    /// <param name="symbolCenter"> symbol for the central box </param>
-    /// <param name="symbolTop"> symbol for the top box </param>
-    /// <param name="symbolRight"> symbol for the right box </param>
-    /// <param name="symbolBottom"> symbol for the bottom box </param>
-    /// <param name="symbolLeft"> symbol for the left box </param>
-    /// <returns> array of five splits. 0 = center. 1 = top, 2 = right, 3 = bottom, 4 = left </returns>
-    public static SplitData[] Inset(Box2D box, float insetPercent, string symbolCenter, string symbolTop, string symbolRight, string symbolBottom, string symbolLeft) => Inset(box, insetPercent, insetPercent, symbolCenter, symbolTop, symbolRight, symbolBottom, symbolLeft);
-    /// <summary>
-    /// Inset a box within the same footprint, good for trim and grout
-    /// </summary>
-    /// <param name="box"> box to inset </param>
-    /// <param name="insetPercent"> percentage of width and height to be taken up by insetting (split between both sides) </param>
-    /// <param name="symbolCenter"> symbol for the central box </param>
-    /// <param name="symbolsEdges"> symbol for the edge boxes </param>
-    /// <returns> array of five splits. 0 = center. 1 = top, 2 = right, 3 = bottom, 4 = left </returns>
-    public static SplitData[] Inset(Box2D box, float insetPercent, string symbolCenter, string symbolsEdges) => Inset(box, insetPercent, insetPercent, symbolCenter, symbolsEdges, symbolsEdges, symbolsEdges, symbolsEdges);
-
-    // --- SYMBOL TRANSFER, shorthad for keeping a box as is, but changing it's symbol
-
-    public static SplitData[] SymbolTransfer(Box2D box, string newSymbol) => new SplitData[1] { new() { Box = box, Symbol = newSymbol } };
-
-
-    #endregion
-
-    #region Attribute Components
-
-    // Core Components
-
-    /// <summary>
-    /// Parent of SplitRule and FillRule attributes. Use these children instead of this.
-    /// </summary>
-    [AttributeUsage(AttributeTargets.Method, AllowMultiple = true, Inherited = true)]
-    public class RuleAttribute : Attribute
-    {
-        public readonly string Symbol;
-        public readonly int ConstraintPriority;
-        public readonly string Constraints;
-
-        public RuleAttribute(string symbol, string constraints = "")
-        {
-            Symbol = symbol;
-            ConstraintPriority = 0;
-            Constraints = constraints;
-        }
-        public RuleAttribute(string symbol, int constraintPriority, string constraints = "")
-        {
-            Symbol = symbol;
-            ConstraintPriority = constraintPriority;
-            Constraints = constraints;
-        }
-    }
-    /// <summary>
-    /// Mark rule as a split rule, meaning it produces more boxes, and not fills
-    /// </summary>
-    public class SplitRuleAttribute : RuleAttribute
-    {
-        public SplitRuleAttribute(string symbol, string constraints = "") : base(symbol, constraints) { }
-        public SplitRuleAttribute(string symbol, int constraintPriority, string constraints = "") : base(symbol, constraintPriority, constraints) { }
-    }
-    /// <summary>
-    /// Mark a rule as a fill rule, resulting in geometry
-    /// </summary>
-    public class FillRuleAttribute : RuleAttribute
-    {
-        public FillRuleAttribute(string symbol, string constraints = "") : base(symbol, constraints) { }
-        public FillRuleAttribute(string symbol, int constraintPriority, string constraints = "") : base(symbol, constraintPriority, constraints) { }
-    }
-
-    /// <summary>
-    /// Attribute that defines a ruleset for generation. Just acts as a class label
-    /// </summary>
-    [AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
-    public class RuleSetAttribute : Attribute { }
-
-    #endregion
 }
-
 
 /// <summary>
 /// Core data representation of a box for thye grammar system
@@ -689,6 +260,50 @@ public struct Box2D
         return MeshDefenitions.GetPlane(p1, p2, p3, p4, planeNormal);
     }
 }
+
+#region Attribute Classes
+
+/// <summary>
+/// Parent of SplitRule and FillRule attributes. Use these children instead of this.
+/// </summary>
+[AttributeUsage(AttributeTargets.Method, AllowMultiple = true, Inherited = true)]
+public class RuleAttribute : Attribute
+{
+    public readonly string Symbol;
+    public readonly int ConstraintPriority;
+    public readonly string Constraints;
+
+    public RuleAttribute(string symbol, string constraints = "")
+    {
+        Symbol = symbol;
+        ConstraintPriority = 0;
+        Constraints = constraints;
+    }
+    public RuleAttribute(string symbol, int constraintPriority, string constraints = "")
+    {
+        Symbol = symbol;
+        ConstraintPriority = constraintPriority;
+        Constraints = constraints;
+    }
+}
+/// <summary>
+/// Mark rule as a split rule, meaning it produces more boxes, and not fills
+/// </summary>
+public class SplitRuleAttribute : RuleAttribute
+{
+    public SplitRuleAttribute(string symbol, string constraints = "") : base(symbol, constraints) { }
+    public SplitRuleAttribute(string symbol, int constraintPriority, string constraints = "") : base(symbol, constraintPriority, constraints) { }
+}
+/// <summary>
+/// Mark a rule as a fill rule, resulting in geometry
+/// </summary>
+public class FillRuleAttribute : RuleAttribute
+{
+    public FillRuleAttribute(string symbol, string constraints = "") : base(symbol, constraints) { }
+    public FillRuleAttribute(string symbol, int constraintPriority, string constraints = "") : base(symbol, constraintPriority, constraints) { }
+}
+
+#endregion
 
 /// <summary>
 /// Core data about a split
@@ -1075,4 +690,147 @@ public static class Vector2Extensions
         if (axis == Axis.X) { v.x = value; }
         else { v.y = value; }
     }
+}
+
+/// <summary>
+/// Parent class for rulesets that include splitting functions such as Split and Inset
+/// </summary>
+public class Ruleset
+{
+    #region Splitting Functions
+
+    // --- SPLITTING, standard split operation
+
+    // assume movement from left to right, top to bottom
+    // for now, only acknowledge absolute units (positive)
+    /// <summary>
+    ///perform splits and write to array
+    /// </summary>
+    /// <param name="box"> box for context </param>
+    /// <param name="axis"> axis to split along </param>
+    /// <param name="split"> numeric split value, absolute sizes </param>
+    /// <param name="extraSplits"> additional split values </param>
+    /// <returns> array of split boxes </returns>
+    protected SplitData[] Split(Box2D box, Axis axis, (string, string, float) split, params (float, string)[] extraSplits)
+    {
+        // set up output
+        Box2D[] boxResults = new Box2D[extraSplits.Length + 2];
+        SplitData[] splits = new SplitData[boxResults.Length];
+
+        // get the first box
+        boxResults[0] = box;
+        boxResults[0].Dimensions.SetBoxAxisComponent(axis, split.Item3);
+        float startPoint = box.Position.GetBoxAxisComponent(axis);
+        float axisOffset = split.Item3;
+
+        // gets the extra splits' box
+        for (int i = 1; i < extraSplits.Length + 1; i++) {
+            boxResults[i] = box;
+            boxResults[i].Dimensions.SetBoxAxisComponent(axis, extraSplits[i - 1].Item1);
+            boxResults[i].Position.SetBoxAxisComponent(axis, axisOffset + startPoint);
+            axisOffset += extraSplits[i - 1].Item1;
+        }
+
+        // gets the last box
+        boxResults[^1] = box;
+        boxResults[^1].Dimensions.SetBoxAxisComponent(axis, box.Dimensions.GetBoxAxisComponent(axis) - axisOffset);
+        boxResults[^1].Position.SetBoxAxisComponent(axis, axisOffset + startPoint);
+
+        // incorporate the symbols, change to splits
+        splits[0] = new() { Box = boxResults[0], Symbol = split.Item1 };
+        splits[1] = new() { Box = boxResults[1], Symbol = split.Item2 };
+        for (int i = 2; i < boxResults.Length; i++) { splits[i] = new() { Box = boxResults[i], Symbol = extraSplits[i - 2].Item2 }; }
+
+        return splits;
+    }
+
+    // --- INSETTING, macro for a series of splits to create a square in a square
+
+    /// <summary>
+    /// Inset a box within the same footprint, good for trim and grout
+    /// </summary>
+    /// <param name="box"> box to inset </param>
+    /// <param name="xPercent"> percentage of width to be taken up by insetting (split between both sides) </param>
+    /// <param name="yPercent"> percentage of height to be taken up by insetting (split between both sides) </param>
+    /// <param name="symbolCenter"> symbol for the central box </param>
+    /// <param name="symbolTop"> symbol for the top box </param>
+    /// <param name="symbolRight"> symbol for the right box </param>
+    /// <param name="symbolBottom"> symbol for the bottom box </param>
+    /// <param name="symbolLeft"> symbol for the left box </param>
+    /// <returns> array of five splits. 0 = center. 1 = top, 2 = right, 3 = bottom, 4 = left </returns>
+    protected SplitData[] Inset(Box2D box, float xPercent, float yPercent, string symbolCenter, string symbolTop, string symbolRight, string symbolBottom, string symbolLeft)
+    {
+        Box2D[] outputBoxes = new Box2D[5];
+        xPercent = Mathf.Clamp01(xPercent);
+        yPercent = Mathf.Clamp01(yPercent);
+
+        float borderXScale = box.Dimensions.x * xPercent * 0.5f;
+        float borderYScale = box.Dimensions.y * yPercent * 0.5f;
+
+        // center
+        outputBoxes[0].Position = new(box.Position.x + borderXScale, box.Position.y + borderYScale);
+        outputBoxes[0].Dimensions = new(box.Dimensions.x * (1 - xPercent), box.Dimensions.y * (1 - yPercent));
+        // top
+        outputBoxes[1].Position = new(box.Position.x, box.Position.y + box.Dimensions.y - borderYScale);
+        outputBoxes[1].Dimensions = new(box.Dimensions.x, borderYScale);
+        // right
+        outputBoxes[2].Position = new(box.Position.x + box.Dimensions.x - borderXScale, box.Position.y + borderYScale);
+        outputBoxes[2].Dimensions = new(borderXScale, box.Dimensions.y - (borderYScale * 2));
+        // bottom
+        outputBoxes[3].Position = new(box.Position.x, box.Position.y);
+        outputBoxes[3].Dimensions = new(box.Dimensions.x, borderYScale);
+        // left
+        outputBoxes[4].Position = new(box.Position.x, box.Position.y + borderYScale);
+        outputBoxes[4].Dimensions = new(borderXScale, box.Dimensions.y - (borderYScale * 2));
+
+        return new SplitData[5]{
+            new(){Box = outputBoxes[0], Symbol = symbolCenter},
+            new(){Box = outputBoxes[1], Symbol = symbolTop},
+            new(){Box = outputBoxes[2], Symbol = symbolRight},
+            new(){Box = outputBoxes[3], Symbol = symbolBottom},
+            new(){Box = outputBoxes[4], Symbol = symbolLeft},
+        };
+    }
+
+    // Useful for simplifying authorship. Often all edges will map to the same symbol, such as a grout fill,
+    // so this option to specify the edges as one symbol, that is then instantiated to each edge individually is useful
+
+    /// <summary>
+    /// Inset a box within the same footprint, good for trim and grout
+    /// </summary>
+    /// <param name="box"> box to inset </param>
+    /// <param name="xPercent"> percentage of width to be taken up by insetting (split between both sides) </param>
+    /// <param name="yPercent"> percentage of height to be taken up by insetting (split between both sides) </param>
+    /// <param name="symbolCenter"> symbol for the central box </param>
+    /// <param name="symbolsEdges"> symbol for the edge boxes </param>
+    /// <returns> array of five splits. 0 = center. 1 = top, 2 = right, 3 = bottom, 4 = left </returns>
+    protected SplitData[] Inset(Box2D box, float xPercent, float yPercent, string symbolCenter, string symbolsEdges) => Inset(box, xPercent, yPercent, symbolCenter, symbolsEdges, symbolsEdges, symbolsEdges, symbolsEdges);
+    /// <summary>
+    /// Inset a box within the same footprint, good for trim and grout
+    /// </summary>
+    /// <param name="box"> box to inset </param>
+    /// <param name="insetPercent"> percentage of width and height to be taken up by insetting (split between both sides) </param>
+    /// <param name="symbolCenter"> symbol for the central box </param>
+    /// <param name="symbolTop"> symbol for the top box </param>
+    /// <param name="symbolRight"> symbol for the right box </param>
+    /// <param name="symbolBottom"> symbol for the bottom box </param>
+    /// <param name="symbolLeft"> symbol for the left box </param>
+    /// <returns> array of five splits. 0 = center. 1 = top, 2 = right, 3 = bottom, 4 = left </returns>
+    protected SplitData[] Inset(Box2D box, float insetPercent, string symbolCenter, string symbolTop, string symbolRight, string symbolBottom, string symbolLeft) => Inset(box, insetPercent, insetPercent, symbolCenter, symbolTop, symbolRight, symbolBottom, symbolLeft);
+    /// <summary>
+    /// Inset a box within the same footprint, good for trim and grout
+    /// </summary>
+    /// <param name="box"> box to inset </param>
+    /// <param name="insetPercent"> percentage of width and height to be taken up by insetting (split between both sides) </param>
+    /// <param name="symbolCenter"> symbol for the central box </param>
+    /// <param name="symbolsEdges"> symbol for the edge boxes </param>
+    /// <returns> array of five splits. 0 = center. 1 = top, 2 = right, 3 = bottom, 4 = left </returns>
+    protected SplitData[] Inset(Box2D box, float insetPercent, string symbolCenter, string symbolsEdges) => Inset(box, insetPercent, insetPercent, symbolCenter, symbolsEdges, symbolsEdges, symbolsEdges, symbolsEdges);
+
+    // --- SYMBOL TRANSFER, shorthad for keeping a box as is, but changing it's symbol
+
+    protected SplitData[] SymbolTransfer(Box2D box, string newSymbol) => new SplitData[1] { new() { Box = box, Symbol = newSymbol } };
+
+
+    #endregion
 }
